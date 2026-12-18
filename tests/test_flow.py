@@ -88,6 +88,10 @@ def keyboard_texts(markup) -> list[str]:
     return [b.text for row in markup.inline_keyboard for b in row]
 
 
+def texts_of(log) -> list[str]:
+    return [entry[1] for entry in log]
+
+
 def keyboard_data(markup) -> list[str]:
     if markup is None:
         return []
@@ -261,6 +265,16 @@ async def main() -> int:
     check("episode links shown", "قسمت 2" in final[1], final[1])
     kb = final[2]
     check("episode link button", any("1080p" in t for t in keyboard_texts(kb)), str(keyboard_texts(kb)))
+
+    # ------------------------------------------------------------------ #
+    print("\n[امنیت — escape ورودی کاربر]")
+    log.clear()
+    update = make_update(log, 4, text="<b>hack</b> & <script>")
+    await handlers.text_message(update, None)
+    for _, text, _kb in log:
+        check("no raw html tag in message", "<b>hack</b>" not in text, text[:60])
+        check("script escaped", "<script>" not in text, text[:60])
+    check("still searched", any("در حال جستجو" in t for _, t, _ in log), str(texts_of(log)))
 
     # ------------------------------------------------------------------ #
     print("\n[مدیریت خطا]")

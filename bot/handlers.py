@@ -39,7 +39,7 @@ from .keyboards import (
 from .models import MediaType, SearchResult
 from .search import SearchService
 from .sessions import SessionManager, TokenStore
-from .utils import shorten
+from .utils import html, shorten
 
 log = logging.getLogger(__name__)
 
@@ -124,9 +124,11 @@ class BotHandlers:
         message = update.effective_message
         session = await self.sessions.reset(update.effective_user.id)
         session.query = query
+        # The query is user input: escape it before putting it in an HTML message.
+        safe_query = html.escape(shorten(query, 40))
 
         status = await message.reply_text(
-            f"🔎 در حال جستجوی «{shorten(query, 40)}» در همه‌ی سایت‌ها…",
+            f"🔎 در حال جستجوی «{safe_query}» در همه‌ی سایت‌ها…",
             parse_mode=ParseMode.HTML,
         )
         try:
@@ -134,7 +136,7 @@ class BotHandlers:
         except Exception as exc:  # noqa: BLE001
             log.exception("search failed")
             await status.edit_text(
-                f"❌ خطا در جستجو: {shorten(str(exc), 120)}",
+                f"❌ خطا در جستجو: {html.escape(shorten(str(exc), 120))}",
                 parse_mode=ParseMode.HTML,
             )
             return
@@ -151,7 +153,7 @@ class BotHandlers:
                 names = "، ".join(o.name for o in failed[:6])
                 extra = f"\n\n⚠️ این سایت‌ها پاسخ ندادند: {names}"
             await status.edit_text(
-                f"❌ نتیجه‌ای برای «{shorten(query, 40)}» پیدا نشد.{extra}",
+                f"❌ نتیجه‌ای برای «{safe_query}» پیدا نشد.{extra}",
                 parse_mode=ParseMode.HTML,
                 reply_markup=InlineKeyboardMarkup(back_home_row()),
             )
@@ -166,14 +168,14 @@ class BotHandlers:
             for outcome in aggregate.outcomes
             if outcome.results
         ]
-        lines = [f"✅ «{shorten(query, 40)}» — {len(all_results)} نتیجه در {len(sites)} سایت:", ""]
+        lines = [f"✅ «{safe_query}» — {len(all_results)} نتیجه در {len(sites)} سایت:", ""]
         for key, name, count in sites:
-            lines.append(f"• <b>{name}</b> — {count} نتیجه")
+            lines.append(f"• <b>{html.escape(name)}</b> — {count} نتیجه")
         failed = aggregate.failed_sources
         if failed:
             lines.append("")
             lines.append(
-                "⚠️ " + "، ".join(o.name for o in failed[:5]) + " پاسخ ندادند."
+                "⚠️ " + "، ".join(html.escape(o.name) for o in failed[:5]) + " پاسخ ندادند."
             )
 
         await status.edit_text(
@@ -248,11 +250,11 @@ class BotHandlers:
             return
         source = self.service.sources.get(site_key)
         name = source.name if source else site_key
-        lines = [f"🎬 نتایج <b>{name}</b> برای «{shorten(session.query, 30)}»:", ""]
+        lines = [f"🎬 نتایج <b>{html.escape(name)}</b> برای «{html.escape(shorten(session.query, 30))}»:", ""]
         for res in hits[:10]:
             icon = "🎬" if res.media_type is MediaType.MOVIE else "📺"
             year = f" ({res.year})" if res.year else ""
-            lines.append(f"{icon} {shorten(res.title, 40)}{year}")
+            lines.append(f"{icon} {html.escape(shorten(res.title, 40))}{year}")
         await query.message.reply_text(
             "\n".join(lines),
             parse_mode=ParseMode.HTML,
@@ -273,7 +275,7 @@ class BotHandlers:
             return
 
         status = await query.message.reply_text(
-            f"⏳ در حال دریافت اطلاعات «{shorten(result.title, 40)}» از {source.name}…"
+            f"⏳ در حال دریافت اطلاعات «{html.escape(shorten(result.title, 40))}» از {html.escape(source.name)}…"
         )
         try:
             detail = await source.detail(result)
@@ -290,8 +292,8 @@ class BotHandlers:
         if detail.media_type is MediaType.SERIES and detail.seasons:
             total_eps = sum(len(s.episodes) for s in detail.seasons)
             header = (
-                f"📺 <b>{shorten(detail.title, 45)}</b>\n"
-                f"{detail.source and self.service.sources[detail.source].name if detail.source in self.service.sources else ''}"
+                f"📺 <b>{html.escape(shorten(detail.title, 45))}</b>\n"
+                f"{html.escape(self.service.sources[detail.source].name) if detail.source in self.service.sources else ''}"
                 f" — {len(detail.seasons)} فصل، {total_eps} قسمت\n\n"
                 "اول فصل را انتخاب کن:"
             )
@@ -313,14 +315,14 @@ class BotHandlers:
         links = detail.links
         if not links:
             await status.edit_text(
-                f"🎬 <b>{shorten(detail.title, 45)}</b>\nلینکی برای این عنوان پیدا نشد.",
+                f"🎬 <b>{html.escape(shorten(detail.title, 45))}</b>\nلینکی برای این عنوان پیدا نشد.",
                 parse_mode=ParseMode.HTML,
                 reply_markup=InlineKeyboardMarkup(back_home_row()),
             )
             return
 
         header = (
-            f"🎬 <b>{shorten(detail.title, 45)}</b>\n"
+            f"🎬 <b>{html.escape(shorten(detail.title, 45))}</b>\n"
             f"{len(links)} لینک پیدا شد — کیفیت/دوبله/زیرنویس را انتخاب کن:"
         )
         await status.edit_text(
@@ -343,7 +345,7 @@ class BotHandlers:
             await query.message.reply_text("این فصل پیدا نشد.")
             return
         lines = [
-            f"📺 <b>{shorten(detail.title, 40)}</b> — فصل {season.number}",
+            f"📺 <b>{html.escape(shorten(detail.title, 40))}</b> — فصل {season.number}",
             "",
             "قسمت را انتخاب کن:",
         ]
@@ -406,7 +408,7 @@ class BotHandlers:
             return
 
         header = (
-            f"📺 <b>{shorten(detail.title, 38)}</b>\n"
+            f"📺 <b>{html.escape(shorten(detail.title, 38))}</b>\n"
             f"فصل {season_no} • قسمت {ep_no} — {len(links)} لینک:\n"
             "کیفیت/دوبله/زیرنویس را انتخاب کن:"
         )
@@ -459,21 +461,21 @@ class BotHandlers:
         source_name = source.name if source else source_key
         extra = []
         if link.quality:
-            extra.append(f"کیفیت: <b>{link.quality}</b>")
+            extra.append(f"کیفیت: <b>{html.escape(str(link.quality))}</b>")
         if link.size:
-            extra.append(f"حجم: <b>{link.size}</b>")
+            extra.append(f"حجم: <b>{html.escape(str(link.size))}</b>")
         if link.dub:
             extra.append("دوبله فارسی ✅")
         if link.subtitle:
-            extra.append(f"زیرنویس: {link.subtitle}")
+            extra.append(f"زیرنویس: {html.escape(str(link.subtitle))}")
         if link.note:
-            extra.append(f"سرور: {link.note}")
+            extra.append(f"سرور: {html.escape(str(link.note))}")
         if link.referer:
-            extra.append(f"Referer: <code>{link.referer}</code>")
+            extra.append(f"Referer: <code>{html.escape(str(link.referer))}</code>")
 
         text = (
             f"🔗 <b>لینک دانلود</b>\n"
-            f"سایت: {source_name}\n" + ("\n".join(extra) if extra else "")
+            f"سایت: {html.escape(source_name)}\n" + ("\n".join(extra) if extra else "")
         )
         await query.message.reply_text(
             text,
@@ -508,7 +510,7 @@ class BotHandlers:
                 await self._back_to_sites(update, session)
                 return
             await query.message.reply_text(
-                f"📺 <b>{shorten(detail.title, 40)}</b>\nفصل را انتخاب کن:",
+                f"📺 <b>{html.escape(shorten(detail.title, 40))}</b>\nفصل را انتخاب کن:",
                 parse_mode=ParseMode.HTML,
                 reply_markup=season_keyboard(detail, site_key=parts[0] if parts else ""),
             )
@@ -523,7 +525,7 @@ class BotHandlers:
             return
         source = self.service.sources.get(site_key)
         name = source.name if source else site_key
-        lines = [f"🎬 نتایج <b>{name}</b>:", ""]
+        lines = [f"🎬 نتایج <b>{html.escape(name)}</b>:", ""]
         for res in hits[:10]:
             icon = "🎬" if res.media_type is MediaType.MOVIE else "📺"
             lines.append(f"{icon} {shorten(res.title, 40)}")
